@@ -1,0 +1,3 @@
+runs/
+*.npy
+__pycache__/

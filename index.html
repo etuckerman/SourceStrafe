@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bhop strafe trainer</title>
+<meta name="claude:search" content="A browser bhop and surf trainer that reimplements Source engine air-strafe and surf-ramp movement, with a start platform, descending surf ramps or a straight first-person corridor, and KSF-style settings. It records every A/D switch and jump and shows dead air, overlap, sync, strafe efficiency and hop timing on a live input timeline and in an analysis panel. Similar to a CS:S surf/bhop practice map with a strafe HUD.">
+<style>
+:root{color-scheme:dark;--bg:#16191c;--panel:#1e2226;--line:#2e343a;--ink:#eef1f3;--dim:#8d969e;--steel:#d5dbe0;--red:#e8251a;--good:#3ecf8e;--warn:#f5b041;--a:#5aa9ff;--d:#c08cff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 "Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+h1,h2,h3{font-family:"Inter Tight","Inter",system-ui,sans-serif;font-weight:600;margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+#cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.8}
+#speed{position:absolute;left:50%;bottom:170px;transform:translateX(-50%);font:600 44px/1 "Inter Tight",system-ui;letter-spacing:-.01em;text-shadow:0 2px 8px #000a}
+#speed small{display:block;text-align:center;font:500 13px/1.6 Inter,system-ui;color:var(--dim)}
+#gap{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);font:600 18px/1 "Inter Tight",system-ui;text-shadow:0 1px 4px #000}
+#stats{position:absolute;left:16px;top:16px;background:#0009;border:1px solid var(--line);border-radius:8px;padding:10px 14px;display:grid;grid-template-columns:auto auto;gap:2px 16px;font-size:14px}
+#stats b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+#keys{position:absolute;right:16px;top:16px;display:grid;grid-template-columns:repeat(3,42px);gap:4px}
+#keys div{height:42px;border:1px solid var(--line);border-radius:6px;background:#0008;display:grid;place-items:center;font-weight:600;color:var(--dim)}
+#keys div.on{background:var(--steel);color:#000}
+#keys .sp{grid-column:1/4}
+#tlw{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:min(760px,calc(100% - 32px));background:#000a;border:1px solid var(--line);border-radius:8px;padding:6px}
+#tl{display:block;width:100%;height:142px}
+#gauge{position:absolute;left:50%;top:calc(50% + 62px);transform:translateX(-50%);width:min(420px,80vw);height:22px;background:#000a;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+#gz{position:absolute;top:0;bottom:0;left:33.333%;width:33.333%;background:rgba(62,207,142,.28)}
+#gc{position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;background:#eef1f3}
+#gm{position:absolute;top:2px;bottom:2px;width:6px;margin-left:-3px;border-radius:2px;background:#3ecf8e;left:50%}
+#gtxt{position:absolute;left:50%;top:calc(50% + 90px);transform:translateX(-50%);font:600 14px/1.3 Inter,system-ui;text-align:center;text-shadow:0 1px 4px #000;white-space:nowrap}
+#rate{position:absolute;left:50%;top:calc(50% + 132px);transform:translateX(-50%);width:min(260px,60vw);height:8px;background:#000a;border:1px solid var(--line);border-radius:4px}
+#rateF{position:absolute;left:0;top:0;bottom:0;background:#5aa9ff;border-radius:3px}
+#rateT{position:absolute;top:-4px;bottom:-4px;left:50%;width:2px;background:#eef1f3}
+#gauge[hidden],#gtxt[hidden],#rate[hidden]{display:none}
+</style>
+<canvas id="view"></canvas>
+<div id="hud" hidden>
+  <div id="cross"></div>
+  <div id="stats">
+    <span>Sync (this hop)</span><b id="hSync">–</b>
+    <span>Strafe efficiency</span><b id="hEff">–</b>
+    <span>Last switch</span><b id="hGap">–</b>
+    <span>Key vs mouse turn</span><b id="hOff">–</b>
+    <span>Median switch (last 30)</span><b id="hMed">–</b>
+    <span>Last landing</span><b id="hLand">–</b>
+    <span>Hops in chain</span><b id="hChain">0</b>
+  </div>
+  <div id="keys"><div></div><div id="kW">W</div><div></div><div id="kA">A</div><div id="kS">S</div><div id="kD">D</div><div id="kJ" class="sp">JUMP</div></div>
+  <div id="gap"></div>
+  <div id="gauge" hidden><div id="gz"></div><div id="gc"></div><div id="gm"></div></div>
+  <div id="gtxt" hidden></div>
+  <div id="rate" hidden><div id="rateF"></div><div id="rateT"></div></div>
+  <div id="speed">0<small>u/s</small></div>
+  <div id="tlw"><canvas id="tl"></canvas></div>
+</div>
+
+<style>
+#ov{position:fixed;inset:0;overflow:auto;background:#16191cf2}
+#ov .wrap{max-width:1240px;margin:0 auto;padding:24px 16px 48px}
+#top{display:flex;flex-wrap:wrap;align-items:center;gap:16px;justify-content:space-between;margin-bottom:20px}
+#top h1{font-size:clamp(28px,4vw,44px);line-height:1.05}
+#top p{margin:6px 0 0;color:var(--dim);max-width:70ch}
+.btn{border:0;border-radius:8px;padding:12px 18px;min-height:44px;cursor:pointer;background:var(--panel);border:1px solid var(--line);font-weight:600}
+.btn.main{background:var(--red);border-color:var(--red);color:#fff;font-size:17px;padding:14px 26px}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+#grid{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px}
+@media(max-width:860px){#grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{font-size:18px;margin-bottom:12px}
+.card+.card{margin-top:16px}
+label.f{display:grid;grid-template-columns:1fr 110px;align-items:center;gap:8px;margin:8px 0;font-size:14px}
+label.f input[type=number],label.f select{width:100%;padding:8px;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+label.t{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:14px;min-height:32px}
+label.t input{width:20px;height:20px;accent-color:var(--red)}
+.hint{color:var(--dim);font-size:13px;margin:8px 0 0}
+#big{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+#big div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+#big b{display:block;font:600 30px/1.1 "Inter Tight",system-ui;font-variant-numeric:tabular-nums}
+#big span{color:var(--dim);font-size:13px}
+#adv{margin:0;padding-left:20px}
+#adv li{margin:6px 0}
+canvas.chart{display:block;width:100%;height:170px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--dim);font-weight:500}
+.scroll{overflow-x:auto}
+#rep{width:100%;height:160px;margin-top:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;font:13px/1.4 ui-monospace,Consolas,monospace;padding:8px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.k{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;font-size:13px;background:var(--bg)}
+</style>
+<div id="ov">
+ <div class="wrap">
+  <div id="top">
+   <div>
+    <h1>Bhop strafe trainer</h1>
+    <p>Source air-strafe and surf physics, set up for KSF. Pick the surf ramps map or a straight bhop corridor. Click Play, bhop, then press <span class="k">Esc</span> to see how your A↔D switches and hops went. <span class="k">R</span> resets your position. Jump with <span class="k">Space</span> or the mouse wheel.</p><p><b>Angle gauge</b> (under the crosshair): the marker shows where your velocity is pointing compared with your crosshair. Keep it inside the green band by moving your mouse towards the marker. The thin bar below is your turn speed, and the white line is the ideal turn speed for your current speed.</p>
+   </div>
+   <button class="btn main" id="play">Play</button>
+  </div>
+  <div id="grid">
+   <div>
+    <div class="card">
+     <h2>Server settings</h2>
+     <label class="f">Map <select id="sMap"><option value="surf">Surf ramps</option><option value="corridor">Straight corridor</option></select></label>
+     <label class="f">Tickrate <input type="number" id="sTick" step="0.0001" min="20" max="300"></label>
+     <label class="f">sv_airaccelerate <input type="number" id="sAA" step="1" min="1"></label>
+     <label class="f">sv_accelerate <input type="number" id="sAcc" step="0.1" min="1"></label>
+     <label class="f">sv_friction <input type="number" id="sFric" step="0.1" min="0"></label>
+     <label class="f">sv_stopspeed <input type="number" id="sStop" step="1" min="0"></label>
+     <label class="f">Max speed (weapon) <input type="number" id="sMax" step="1" min="50"></label>
+     <label class="f">sv_gravity <input type="number" id="sGrav" step="1" min="100"></label>
+     <label class="t"><input type="checkbox" id="sAuto"> Autobhop (hold jump)</label>
+     <label class="t"><input type="checkbox" id="sSocd"> Nulls config (A and D can't both be held: newest wins, the older key comes back if still held)</label>
+     <button class="btn" id="ksf">Reset to KSF defaults</button>
+     <p class="hint">Default values: 66.67 tick, 150 aa, CS:S accelerate 5, friction 4, stopspeed 75, 250 u/s (knife), gravity 800. Turn on Nulls to match your in-game config. With Nulls off, holding A and D together cancels, as it does in Source without nulls.</p>
+    </div>
+    <div class="card">
+     <h2>Booster (start speed)</h2>
+     <label class="f">Start speed (u/s) <input type="number" id="sBoost" step="50" min="0" max="3500"></label>
+     <div class="row" id="boosts"></div>
+     <p class="hint">Press <span class="k">R</span> in game to respawn. If the start speed is above 0, you're launched mid-jump from the start at that speed. On the surf map, falling into the red floor respawns you.</p>
+    </div>
+    <div class="card">
+     <h2>Mouse and view</h2>
+     <label class="f">Sensitivity <input type="number" id="sSens" step="0.01" min="0.01"></label>
+     <label class="f">m_yaw <input type="number" id="sYaw" step="0.001" min="0.001"></label>
+     <label class="f">FOV (CS:S, 4:3) <input type="number" id="sFov" step="1" min="60" max="130"></label>
+     <label class="t"><input type="checkbox" id="sRaw"> Raw mouse input (if the browser allows it)</label>
+    </div>
+   </div>
+   <div>
+    <div id="big">
+     <div><b id="bMed">–</b><span>Median A↔D gap (+ dead, − overlap)</span></div>
+     <div><b id="bDead">–</b><span>Air ticks with no strafe key</span></div>
+     <div><b id="bSync">–</b><span>Sync</span></div>
+     <div><b id="bOff">–</b><span>Key press vs mouse turn (median, + late)</span></div>
+     <div><b id="bWorst">–</b><span>Worst switch gap (99th pct)</span></div>
+     <div><b id="bWin">–</b><span>Strafe ticks inside the gain window</span></div>
+     <div><b id="bRate">–</b><span>Turn speed vs optimal (median)</span></div>
+     <div><b id="bEff">–</b><span>Strafe efficiency</span></div>
+     <div><b id="bTop">–</b><span>Top speed (u/s)</span></div>
+    </div>
+    <div class="card">
+     <h2>What to change</h2>
+     <ul id="adv"><li>Play for a bit first, then press Esc to come back here.</li></ul>
+    </div>
+    <div class="card">
+     <h2>Your Wooting config</h2>
+     <label class="f" style="grid-template-columns:1fr 120px">A/D actuation you used for this run (mm) <input type="number" id="sAct" step="0.05" min="0.1" max="4"></label>
+     <div class="row" style="margin-top:10px"><button class="btn main" id="cfgBtn" style="font-size:15px;padding:12px 18px">Get my optimal Wooting config</button><button class="btn" id="calClr">Clear calibration</button></div>
+     <div id="cfg" class="hint" style="font-size:15px;color:var(--ink)"></div>
+     <p class="hint">How it works: each time you press the button, it saves your actuation together with your measured switch gaps. After two runs at different actuations, it measures how many ms each 0.1 mm actually changes for your fingers. With nulls on, it picks the actuation where each key press lands when your mouse turns, and never deeper than the point where your worst switches (99th percentile) would start leaving dead air. Until then it uses estimates. Turn Rappy Snappy off in Wootility while measuring: your nulls config does the same job in-game, and Rappy Snappy hides your real timing from the trainer.</p>
+    </div>
+    <div class="card">
+     <h2>A↔D switch gaps</h2>
+     <canvas class="chart" id="hist"></canvas>
+     <p class="hint">Each bar is one switch, measured from raw key timestamps (about 1 ms resolution). Red to the right means dead air, where neither key was held. Orange to the left means overlap. Green is within ±1 ms. At 66.67 tick one tick is 15 ms, so a 5 ms gap only costs you a dead tick some of the time. The "no strafe key" figure shows how often it actually did.</p>
+    </div>
+    <div class="card">
+     <h2>Strafe angle</h2>
+     <canvas class="chart" id="hist3"></canvas>
+     <p class="hint">Every air tick with a strafe key held, measured as how far your crosshair was from your velocity, in units of the gain window (green = ±1). Right of the window means you were turning too slowly: the crosshair lagged behind your velocity and you gained nothing. Left means you were turning too fast: the crosshair was ahead of your velocity and you lost speed. At 150 aa, the most speed comes from keeping the crosshair exactly on your velocity. The window is about ±1.7° at 1000 u/s and ±0.5° at 3500 u/s.</p>
+    </div>
+    <div class="card">
+     <h2>Key press vs mouse turn</h2>
+     <canvas class="chart" id="hist2"></canvas>
+     <p class="hint">Each time your mouse changes direction in the air, there's a moment it stops moving one way and a moment it starts moving the other way. A key press anywhere between those two counts as 0, perfectly in sync. Left of 0 means the key went down while the mouse was still turning the old way. Right of 0 means the mouse was already turning the new way before the key went down. With nulls, the press is the exact moment your strafe flips, so this is your sync timing. One tick at 66.67 tick is 15 ms, so anything within about ±7 ms usually lands on the same tick.</p>
+    </div>
+    <div class="card">
+     <h2>Speed over time</h2>
+     <canvas class="chart" id="spd"></canvas>
+    </div>
+    <div class="card">
+     <h2>Recent hops</h2>
+     <div class="scroll"><table id="hops"><thead><tr><th>Hop</th><th>Takeoff speed</th><th>Gain</th><th>Ground ticks</th><th>Switches</th><th>Sync</th><th>Efficiency</th><th>In window</th><th>Dead ticks</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="card">
+     <h2>Report for Claude</h2>
+     <p class="hint" style="margin-top:0"><b>Send run to Claude</b> saves your full recording since the last Reset stats (every key, every mouse movement, every tick), so Claude can analyse it properly. Then tell Claude in the chat that you've sent it. Only you and Claude can see it.</p>
+     <div class="row" style="margin-top:10px"><button class="btn main" id="send" style="font-size:15px;padding:12px 18px">Send run to Claude</button><button class="btn" id="copy">Copy report</button><button class="btn" id="rst">Reset stats</button></div>
+     <p class="hint" id="sendSt" role="status"></p>
+     <textarea id="rep" readonly></textarea>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const DEG=Math.PI/180;
+const KSF={tick:66.6667,aa:150,acc:5,fric:4,stop:75,max:250,grav:800,auto:true,socd:true};
+const DEF=Object.assign({map:'surf',sens:1,yaw:0.022,fov:90,raw:true,boost:0,act:1.5},KSF);
+let S=Object.assign({},DEF);
+try{Object.assign(S,JSON.parse(localStorage.getItem('bhopS')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('bhopS',JSON.stringify(S))}catch(e){}};
+const F={sTick:'tick',sAA:'aa',sAcc:'acc',sFric:'fric',sStop:'stop',sMax:'max',sGrav:'grav',sSens:'sens',sYaw:'yaw',sFov:'fov',sBoost:'boost',sAct:'act'};
+const T={sAuto:'auto',sSocd:'socd',sRaw:'raw'};
+function fillUI(){$('sMap').value=S.map;for(const id in F)$(id).value=S[F[id]];for(const id in T)$(id).checked=!!S[T[id]];}
+fillUI();
+for(const id in F)$(id).addEventListener('change',e=>{const v=parseFloat(e.target.value);if(F[id]==='boost'&&isFinite(v)){S.boost=Math.max(0,Math.min(3500,v));e.target.value=S.boost;save();}else if(isFinite(v)&&v>0||(F[id]==='fric'&&v===0)){S[F[id]]=v;save();setFov();}else e.target.value=S[F[id]];});
+for(const id in T)$(id).addEventListener('change',e=>{S[T[id]]=e.target.checked;save();});
+[0,500,1000,1500,2000,2500,3000,3500].forEach(v=>{const b=document.createElement('button');b.className='btn';b.textContent=v||'Standing';b.addEventListener('click',()=>{S.boost=v;save();$('sBoost').value=v;});$('boosts').appendChild(b);});
+$('sMap').addEventListener('change',e=>{S.map=e.target.value;save();applyMap();});
+$('ksf').addEventListener('click',()=>{Object.assign(S,KSF);save();fillUI();});
+
+/* ---------- three.js scene ---------- */
+const canvas=$('view');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x16191c);
+scene.fog=new THREE.Fog(0x16191c,1800,10000);
+const camera=new THREE.PerspectiveCamera(74,1,1,80000);
+scene.add(new THREE.AmbientLight(0xffffff,0.55));{const dl=new THREE.DirectionalLight(0xffffff,0.75);dl.position.set(0.5,1,0.35);scene.add(dl);}
+const corG=new THREE.Group(),surfG=new THREE.Group();scene.add(corG,surfG);
+camera.rotation.order='YXZ';
+function setFov(){camera.fov=2*Math.atan(0.75*Math.tan(S.fov*DEG/2))/DEG;camera.updateProjectionMatrix();}
+function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;setFov();sizeCanvases();}
+const aniso=renderer.capabilities.getMaxAnisotropy();
+function tex(size,draw,rx,ry){const c=document.createElement('canvas');c.width=c.height=size;draw(c.getContext('2d'),size);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=aniso;return t;}
+const LEN=32000,HALF=256;
+const floorT=tex(256,(g,s)=>{g.fillStyle='#22272d';g.fillRect(0,0,s,s);g.fillStyle='#2a3037';g.fillRect(0,0,s/2,s/2);g.fillRect(s/2,s/2,s/2,s/2);g.strokeStyle='#3a424b';g.lineWidth=3;g.strokeRect(0,0,s,s);},HALF*2/128,LEN/128);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(HALF*2,LEN),new THREE.MeshBasicMaterial({map:floorT}));
+floor.rotation.x=-Math.PI/2;floor.position.set(0,0,-LEN/2);corG.add(floor);
+const wallT=tex(256,(g,s)=>{g.fillStyle='#1b1f24';g.fillRect(0,0,s,s);g.fillStyle='#d5dbe0';g.fillRect(0,0,s*0.04,s);g.fillStyle='#2b3138';g.fillRect(0,s*0.75,s,s*0.03);},LEN/500,1);
+for(const side of[-1,1]){const w=new THREE.Mesh(new THREE.PlaneGeometry(LEN,320),new THREE.MeshBasicMaterial({map:wallT}));w.rotation.y=side<0?Math.PI/2:-Math.PI/2;w.position.set(side*HALF,160,-LEN/2);corG.add(w);}
+const bandM=new THREE.MeshBasicMaterial({color:0xe8251a,transparent:true,opacity:.7});
+for(let z=-1000;z>-LEN;z-=1000){const b=new THREE.Mesh(new THREE.PlaneGeometry(HALF*2,10),bandM);b.rotation.x=-Math.PI/2;b.position.set(0,0.5,z);corG.add(b);}
+/* ---------- surf map ---------- */
+const SURF=(()=>{const th=55*DEG,H=640,hw=H/Math.tan(th),L=3200,gap=640,drop=448,ramps=[];
+  for(let i=0;i<12;i++){const z0=-900-i*(L+gap);ramps.push({cx:(i%2?1:-1)*288,top:-i*drop,base:-i*drop-H,z0,z1:z0-L,th,hw});}
+  return{plat:{x0:-288,x1:288,z0:0,z1:-640,y:224},ramps,death:-11*drop-H-1500};})();
+{
+  const gridT=tex(256,(g,s)=>{g.fillStyle='#ffffff';g.fillRect(0,0,s,s);g.strokeStyle='#b9c2cc';g.lineWidth=6;g.strokeRect(0,0,s,s);g.strokeStyle='#d7dde3';g.lineWidth=2;g.beginPath();g.moveTo(s/2,0);g.lineTo(s/2,s);g.moveTo(0,s/2);g.lineTo(s,s/2);g.stroke();},1,1);
+  SURF.ramps.forEach((r,i)=>{
+    const xl=r.cx-r.hw,xr=r.cx+r.hw,sl=r.hw/Math.cos(r.th),Lz=(r.z0-r.z1)/256,Sv=sl/256;
+    const P=[],U=[];
+    const tri=(a,b,c,ua,ub,uc)=>{P.push(...a,...b,...c);U.push(...ua,...ub,...uc);};
+    const A=[xl,r.base,r.z0],B=[r.cx,r.top,r.z0],C=[r.cx,r.top,r.z1],D=[xl,r.base,r.z1],E=[xr,r.base,r.z0],F2=[xr,r.base,r.z1];
+    tri(A,B,C,[0,0],[0,Sv],[Lz,Sv]);tri(A,C,D,[0,0],[Lz,Sv],[Lz,0]);
+    tri(B,E,F2,[0,Sv],[0,0],[Lz,0]);tri(B,F2,C,[0,Sv],[Lz,0],[Lz,Sv]);
+    tri(A,E,B,[0,0],[1,0],[.5,1]);tri(D,C,F2,[0,0],[.5,1],[1,0]);
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.computeVertexNormals();
+    const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({map:gridT,color:i%2?0x7f9bbd:0xa9b4bf,side:THREE.DoubleSide}));surfG.add(m);
+    surfG.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),new THREE.LineBasicMaterial({color:0xeef1f3})));
+  });
+  const p=SURF.plat,pb=new THREE.Mesh(new THREE.BoxGeometry(p.x1-p.x0,64,p.z0-p.z1),new THREE.MeshLambertMaterial({color:0xd5dbe0}));
+  pb.position.set((p.x0+p.x1)/2,p.y-32,(p.z0+p.z1)/2);surfG.add(pb);
+  const dT=tex(256,(g,s)=>{g.fillStyle='#2a1414';g.fillRect(0,0,s,s);g.strokeStyle='#5a2020';g.lineWidth=4;g.strokeRect(0,0,s,s);},200,400);
+  const dp=new THREE.Mesh(new THREE.PlaneGeometry(51200,102400),new THREE.MeshBasicMaterial({map:dT}));dp.rotation.x=-Math.PI/2;dp.position.set(0,SURF.death,-45000);surfG.add(dp);
+}
+function applyMap(){
+  const surf=S.map==='surf';corG.visible=!surf;surfG.visible=surf;
+  scene.fog.near=surf?4000:1800;scene.fog.far=surf?40000:10000;
+  resetPos();
+}
+
+/* ---------- player + physics ---------- */
+const P={pos:new THREE.Vector3(0,0,-200),prev:new THREE.Vector3(0,0,-200),vel:new THREE.Vector3(),onGround:true,groundTicks:99,yaw:0,lastYaw:0};
+let rYaw=0,rPitch=0;
+const keys={},taps={};let wheelTick=false,prevJump=false,lastStrafe=null,lastAirPress=null;
+const hs=()=>Math.hypot(P.vel.x,P.vel.z);
+let respawned=false;
+function groundAt(x,z){
+  if(S.map!=='surf')return 0;
+  const p=SURF.plat;return(x>=p.x0-16&&x<=p.x1+16&&z<=p.z0&&z>=p.z1)?p.y:null;
+}
+function collideRamps(){
+  for(const r of SURF.ramps){
+    if(P.pos.z>r.z0||P.pos.z<r.z1)continue;
+    const dx=P.pos.x-r.cx;if(Math.abs(dx)>r.hw+16)continue;
+    if(P.pos.y<r.base-72)continue;
+    const sgn=dx>=0?1:-1,nx=sgn*Math.sin(r.th),ny=Math.cos(r.th);
+    const dist=nx*dx+ny*(P.pos.y-r.top)-16*Math.sin(r.th);
+    if(dist<0){
+      if(dist<-48&&P.prev.z>r.z0){P.pos.z=r.z0+1;if(P.vel.z<0)P.vel.z=0;continue;}
+      P.pos.x-=nx*dist;P.pos.y-=ny*dist;
+      const vn=P.vel.x*nx+P.vel.y*ny;if(vn<0){P.vel.x-=nx*vn;P.vel.y-=ny*vn;}
+    }
+  }
+}
+function friction(dt){const sp=hs();if(sp<0.1){P.vel.x=P.vel.z=0;return;}const control=sp<S.stop?S.stop:sp;let ns=sp-control*S.fric*dt;if(ns<0)ns=0;const k=ns/sp;P.vel.x*=k;P.vel.z*=k;}
+function accel(wx,wz,ws,a,dt){const cur=P.vel.x*wx+P.vel.z*wz;const add=ws-cur;if(add<=0)return;let as=a*dt*ws;if(as>add)as=add;P.vel.x+=as*wx;P.vel.z+=as*wz;}
+function airAccel(wx,wz,ws,dt){const cap=Math.min(ws,30);const cur=P.vel.x*wx+P.vel.z*wz;const add=cap-cur;if(add<=0)return;let as=S.aa*ws*dt;if(as>add)as=add;P.vel.x+=as*wx;P.vel.z+=as*wz;}
+function resetPos(){
+  respawned=true;
+  if(S.map==='surf')P.pos.set(0,SURF.plat.y,-120);else P.pos.set(0,0,-200);P.prev.copy(P.pos);P.yaw=P.lastYaw=0;rYaw=0;rPitch=0;cur=null;chain=0;
+  const b=Math.max(0,Math.min(3500,S.boost||0));
+  if(b>0){P.vel.set(0,Math.sqrt(2*S.grav*57),-b);P.onGround=false;P.groundTicks=0;}
+  else{P.vel.set(0,0,0);P.onGround=true;P.groundTicks=99;}
+  const g=TL.ground[TL.ground.length-1];if(g&&g.e==null)g.e=performance.now();
+}
+
+/* ---------- stats ---------- */
+let ST,cur=null,chain=0;
+let REC;
+function resetRec(){REC={t0:performance.now(),ticks:[],keys:[],mouse:[],full:false};}
+resetRec();
+function resetStats(){resetRec();ST={angN:[],rr:[],pauses:[],usedT:0,usedS:0,syncOff:[],trans:[],jumps:[],air:0,dead:0,both:0,syncG:0,syncT:0,effSum:0,effN:0,early:[],top:0,spd:[]};cur=null;chain=0;}
+resetStats();
+const TL={ticks:[],KeyA:[],KeyD:[],jump:[],ground:[],gaps:[]};
+const raw={down:{KeyA:false,KeyD:false},lastUp:{},lastPressed:null,pending:null};
+let lastLand='–';
+const LIVE={show:false,del:0,al:1,norm:0,rr:0,side:0};
+
+function tick(simT){
+  const dt=1/S.tick;
+  const h=c=>!!(keys[c]||taps[c]);
+  const a=h('KeyA'),d=h('KeyD'),w=h('KeyW'),s=h('KeyS');
+  const jumpHeld=h('Space')||wheelTick;
+  for(const k in taps)taps[k]=false;wheelTick=false;
+  if(P.onGround){const gh=groundAt(P.pos.x,P.pos.z);if(gh==null||P.pos.y>gh+0.5)P.onGround=false;}
+  let side;
+  if(S.socd&&a&&d)side=lastStrafe==='KeyA'?-1:1;else side=(d?1:0)-(a?1:0);
+  const fwd=(w?1:0)-(s?1:0);
+  const th=P.yaw,fx=-Math.sin(th),fz=-Math.cos(th),rx=Math.cos(th),rz=-Math.sin(th);
+  let wx=fx*fwd*450+rx*side*450,wz=fz*fwd*450+rz*side*450;
+  let ws=Math.hypot(wx,wz);if(ws>0){wx/=ws;wz/=ws;}if(ws>S.max)ws=S.max;
+  const jumpReq=S.auto?jumpHeld:(jumpHeld&&!prevJump);prevJump=jumpHeld;
+  if(P.onGround){
+    if(jumpReq){
+      P.vel.y=Math.sqrt(2*S.grav*57);P.onGround=false;
+      const sp=hs();
+      if(P.groundTicks<=10)chain++;else chain=1;
+      const prev=ST.jumps[ST.jumps.length-1];
+      cur={n:ST.jumps.length+1,t:simT,speed:sp,gain:(prev&&P.groundTicks<=10)?sp-prev.speed:null,gt:P.groundTicks,chained:P.groundTicks<=10,air:0,dead:0,both:0,syncG:0,syncT:0,effSum:0,effN:0,sw:0};
+      ST.jumps.push(cur);if(ST.jumps.length>2000)ST.jumps.shift();
+      const g=TL.ground[TL.ground.length-1];if(g&&g.e==null)g.e=simT;
+    }else{friction(dt);P.groundTicks++;}
+  }
+  if(P.onGround){accel(wx,wz,ws,S.acc,dt);P.vel.y=0;LIVE.show=false;}
+  else{
+    const v0=hs();
+    let ang=null;
+    if(v0>100&&side!==0&&ws>0){
+      const vf=P.vel.x*fx+P.vel.z*fz,vr=P.vel.x*rx+P.vel.z*rz;
+      const del=Math.atan2(vr,vf),W=Math.min(ws,30),al=Math.asin(Math.min(1,W/v0));
+      const yd=Math.abs(P.yaw-P.lastYaw),opt=Math.atan(30/v0);
+      LIVE.rr=LIVE.rr*0.8+0.2*(yd/opt);
+      ang={del,al,norm:del*side/al};
+      LIVE.show=true;LIVE.del=del;LIVE.al=al;LIVE.norm=ang.norm;LIVE.side=side;
+      ST.angN.push(ang.norm);if(ST.angN.length>8000)ST.angN.shift();
+      if(cur){cur.inW=(cur.inW||0)+(Math.abs(ang.norm)<1?1:0);cur.angT=(cur.angT||0)+1;}
+      if((tickCount&1)===0){ST.rr.push(LIVE.rr);if(ST.rr.length>4000)ST.rr.shift();}
+    }else LIVE.show=false;
+    airAccel(wx,wz,ws,dt);
+    const v1=hs();
+    let tickE=null;
+    if(v0>50){
+      ST.air++;if(cur)cur.air++;
+      if(!a&&!d){ST.dead++;if(cur)cur.dead++;}
+      if(a&&d){ST.both++;if(cur)cur.both++;}
+      const yd=P.yaw-P.lastYaw;
+      if(side!==0&&Math.abs(yd)>1e-7){ST.syncT++;if(cur)cur.syncT++;if((yd>0&&side<0)||(yd<0&&side>0)){ST.syncG++;if(cur)cur.syncG++;}}
+      if(side!==0&&ws>0){
+        const W=Math.min(ws,30),A=S.aa*ws*dt,xs=Math.min(Math.max(0,W-A),v0);
+        const mg=Math.sqrt(v0*v0+W*W-xs*xs)-v0;
+        if(mg>1e-6){const e=Math.max(-1,Math.min(1,(v1-v0)/mg));tickE=e;ST.effSum+=e;ST.effN++;if(cur){cur.effSum+=e;cur.effN++;}}
+      }
+    }
+    TL.ticks.push({t:simT,e:tickE,k:side!==0});
+  }
+  P.lastYaw=P.yaw;
+  if(!P.onGround)P.vel.y-=S.grav*dt;
+  const hv=hs();if(hv>3500){P.vel.x*=3500/hv;P.vel.z*=3500/hv;}
+  P.prev.copy(P.pos);
+  P.pos.addScaledVector(P.vel,dt);
+  const surf=S.map==='surf';
+  if(!surf){
+    if(P.pos.x<-HALF+16){P.pos.x=-HALF+16;if(P.vel.x<0)P.vel.x=0;}
+    if(P.pos.x>HALF-16){P.pos.x=HALF-16;if(P.vel.x>0)P.vel.x=0;}
+    if(P.pos.z>-20){P.pos.z=-20;if(P.vel.z>0)P.vel.z=0;}
+  }else{
+    collideRamps();
+    if(P.pos.z>-16&&P.pos.y>SURF.plat.y-64){P.pos.z=-16;if(P.vel.z>0)P.vel.z=0;}
+  }
+  const gh=groundAt(P.pos.x,P.pos.z);
+  if(!P.onGround&&gh!=null&&P.vel.y<=0&&P.pos.y<=gh&&P.prev.y>=gh-8){
+    P.pos.y=gh;P.vel.y=0;P.onGround=true;P.groundTicks=0;
+    TL.ground.push({s:simT,e:null});
+    if(cur){cur.land=hs();}
+    if(!S.auto&&lastAirPress!=null&&simT-lastAirPress<250){ST.early.push(simT-lastAirPress);lastLand=`pressed ${(simT-lastAirPress).toFixed(0)} ms early`;}
+    else lastLand='';
+    lastAirPress=null;
+  }
+  if(P.onGround&&P.groundTicks===1&&lastLand===''){lastLand='late: 1+ ground tick';}
+  if(!surf&&P.pos.z<-20000){P.pos.z+=16000;P.prev.z+=16000;}
+  if(surf&&P.pos.y<SURF.death){recTick(simT,a,d,w,s,jumpHeld,side);resetPos();return;}
+  recTick(simT,a,d,w,s,jumpHeld,side);
+  const sp=hs();if(sp>ST.top)ST.top=sp;
+  if((tickCount++&3)===0){ST.spd.push([simT,sp]);if(ST.spd.length>4000)ST.spd.shift();}
+}
+let tickCount=0;
+const KC={KeyA:0,KeyD:1,KeyW:2,KeyS:3,Space:4};
+const r2=x=>Math.round(x*100)/100;
+function recTick(t,a,d,w,s,j,side){
+  if(REC.ticks.length>=90000){REC.full=true;return;}
+  REC.ticks.push(r2(t-REC.t0),Math.round(P.yaw*1e5),(a?1:0)|(d?2:0)|(w?4:0)|(s?8:0)|(j?16:0)|(P.onGround?32:0)|(side>0?64:0)|(side<0?128:0)|(respawned?256:0),Math.round(P.vel.x*10),Math.round(P.vel.z*10),Math.round(P.vel.y*10),Math.round(P.pos.x*10),Math.round(P.pos.y*10),Math.round(P.pos.z*10));
+  respawned=false;
+}
+
+/* ---------- input ---------- */
+const Q=[];let locked=false;
+const WANT=new Set(['KeyA','KeyD','KeyW','KeyS','Space']);
+function rawDown(code,t){
+  if(code!=='KeyA'&&code!=='KeyD')return;
+  const o=code==='KeyA'?'KeyD':'KeyA';
+  if(raw.down[o])raw.pending={from:o,to:code,start:t};
+  else if(raw.lastPressed===o&&raw.lastUp[o]!=null&&t-raw.lastUp[o]<400)addTrans(t-raw.lastUp[o],raw.lastUp[o],t);
+  raw.lastPressed=code;raw.down[code]=true;onPressSync(code,t);
+  TL[code].push({s:t,e:null});
+}
+function rawUp(code,t){
+  if(code!=='KeyA'&&code!=='KeyD')return;
+  raw.down[code]=false;raw.lastUp[code]=t;
+  const p=raw.pending;
+  if(p&&p.from===code){addTrans(-(t-p.start),p.start,t);raw.pending=null;}
+  else if(p&&p.to===code)raw.pending=null;
+  const arr=TL[code];const l=arr[arr.length-1];if(l&&l.e==null)l.e=t;
+}
+function addTrans(gap,t0,t1){
+  ST.trans.push({gap,t:t1,air:!P.onGround});if(ST.trans.length>3000)ST.trans.shift();
+  TL.gaps.push({t0,t1,gap});
+  if(cur&&!P.onGround)cur.sw++;
+  const el=$('gap');el.textContent=fmtGap(gap);el.style.color=gapCol(gap);
+}
+const MR={dir:0,lastDirT:0,cand:0,candT:0,candSum:0};
+let pendRev=null;const lastPress={KeyA:null,KeyD:null};
+function mouseAnalyze(dx,t){
+  if(dx&&REC.mouse.length<1200000)REC.mouse.push(r2(t-REC.t0),dx);
+  if(!dx)return;
+  const s=dx>0?1:-1;
+  if(s===MR.dir){MR.lastDirT=t;MR.cand=0;return;}
+  if(MR.cand!==s){MR.cand=s;MR.candT=t;MR.candSum=0;}
+  MR.candSum+=Math.abs(dx);
+  if(MR.candSum>=4){
+    const tStop=MR.lastDirT,tStart=MR.candT,old=MR.dir;
+    MR.dir=s;MR.lastDirT=t;MR.cand=0;
+    if(old!==0&&tStart-tStop<300&&!P.onGround&&hs()>100)onReversal(tStop,tStart,s);
+  }
+}
+function syncOffset(tp,r){return tp<r.tStop?tp-r.tStop:tp>r.tStart?tp-r.tStart:0;}
+function onReversal(tStop,tStart,s){
+  const key=s>0?'KeyD':'KeyA',p=lastPress[key],r={tStop,tStart,key};
+  if(p&&!p.used&&p.t>=tStop-120){p.used=true;addSync(syncOffset(p.t,r),tStart-tStop);}
+  else pendRev=r;
+}
+function onPressSync(key,t){
+  const r=pendRev;
+  if(r&&r.key===key&&t-r.tStart<=120){addSync(syncOffset(t,r),r.tStart-r.tStop);pendRev=null;lastPress[key]={t,used:true};}
+  else lastPress[key]={t,used:false};
+}
+function addSync(o,pause){ST.syncOff.push(o);ST.pauses.push(pause);if(ST.pauses.length>3000)ST.pauses.shift();if(ST.syncOff.length>3000)ST.syncOff.shift();const el=$('hOff');el.textContent=sg(o)+' ms';el.style.color=Math.abs(o)<=7?'#3ecf8e':'#f5b041';}
+const fmtGap=g=>(Math.abs(g)<=1?'±0':(g>0?'+':'−')+Math.abs(g).toFixed(1))+' ms '+(g>1?'dead':g<-1?'overlap':'');
+const gapCol=g=>g>1?'#ef5b5b':g<-1?'#f5b041':'#3ecf8e';
+
+addEventListener('keydown',e=>{
+  if(!locked)return;
+  if(e.code==='KeyR'){resetPos();return;}
+  if(!WANT.has(e.code))return;
+  e.preventDefault();if(e.repeat)return;
+  Q.push({t:e.timeStamp,ty:'d',c:e.code});rawDown(e.code,e.timeStamp);
+  if(REC.keys.length<150000)REC.keys.push(r2(e.timeStamp-REC.t0),KC[e.code],1);
+  if(e.code==='Space')TL.jump.push(e.timeStamp);
+});
+addEventListener('keyup',e=>{
+  if(!WANT.has(e.code))return;
+  if(locked)e.preventDefault();
+  Q.push({t:e.timeStamp,ty:'u',c:e.code});rawUp(e.code,e.timeStamp);
+  if(locked&&REC.keys.length<150000)REC.keys.push(r2(e.timeStamp-REC.t0),KC[e.code],0);
+});
+addEventListener('wheel',e=>{if(!locked)return;e.preventDefault();Q.push({t:e.timeStamp,ty:'w'});if(REC.keys.length<150000)REC.keys.push(r2(e.timeStamp-REC.t0),5,1);TL.jump.push(e.timeStamp);},{passive:false});
+addEventListener('mousemove',e=>{
+  if(!locked)return;
+  const k=S.sens*S.yaw*DEG;
+  rYaw-=e.movementX*k;rPitch=Math.max(-89*DEG,Math.min(89*DEG,rPitch-e.movementY*k));
+  Q.push({t:e.timeStamp,ty:'m',dx:e.movementX});
+  if(!RAWUP)mouseAnalyze(e.movementX,e.timeStamp);
+});
+const RAWUP='onpointerrawupdate' in window;
+if(RAWUP)addEventListener('pointerrawupdate',e=>{if(locked)mouseAnalyze(e.movementX,e.timeStamp);});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;raw.down.KeyA=raw.down.KeyD=false;raw.pending=null;});
+function applyEv(e){
+  if(e.ty==='m'){P.yaw-=e.dx*S.sens*S.yaw*DEG;return;}
+  if(e.ty==='w'){wheelTick=true;if(!P.onGround)lastAirPress=e.t;return;}
+  if(e.ty==='d'){keys[e.c]=true;taps[e.c]=true;if(e.c==='KeyA'||e.c==='KeyD')lastStrafe=e.c;if(e.c==='Space'&&!P.onGround)lastAirPress=e.t;}
+  else keys[e.c]=false;
+}
+
+async function lock(){
+  try{
+    const r=S.raw?canvas.requestPointerLock({unadjustedMovement:true}):canvas.requestPointerLock();
+    if(r&&r.catch)await r.catch(()=>canvas.requestPointerLock());
+  }catch(err){try{canvas.requestPointerLock();}catch(e2){}}
+}
+$('play').addEventListener('click',lock);
+document.addEventListener('pointerlockchange',()=>{
+  locked=document.pointerLockElement===canvas;
+  $('ov').hidden=locked;$('hud').hidden=!locked;
+  for(const k in keys)keys[k]=false;Q.length=0;
+  if(locked){simT=performance.now();if(P.onGround&&hs()<1&&S.boost>0)resetPos();rYaw=P.yaw;}
+  else renderAnalysis();
+});
+
+/* ---------- loop ---------- */
+let simT=performance.now(),lastHud=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=1000/S.tick;
+  if(locked){
+    if(now-simT>250)simT=now-dt;
+    while(simT+dt<=now){
+      simT+=dt;
+      while(Q.length&&Q[0].t<=simT)applyEv(Q.shift());
+      tick(simT);
+    }
+    if(now-lastHud>66){lastHud=now;hud();}
+    drawTL(now);gauge();
+  }
+  const al=locked?Math.min(1,(now-simT)/dt):1;
+  camera.position.set(P.prev.x+(P.pos.x-P.prev.x)*al,P.prev.y+(P.pos.y-P.prev.y)*al+64,P.prev.z+(P.pos.z-P.prev.z)*al);
+  camera.rotation.y=rYaw;camera.rotation.x=rPitch;
+  renderer.render(scene,camera);
+}
+
+function gauge(){
+  const show=LIVE.show&&!P.onGround;
+  $('gauge').hidden=$('gtxt').hidden=$('rate').hidden=!show;
+  if(!show)return;
+  const rel=LIVE.del/LIVE.al,pos=Math.max(0,Math.min(100,50+rel/3*50)),n=LIVE.norm;
+  const m=$('gm');m.style.left=pos+'%';
+  const inW=Math.abs(n)<1;
+  m.style.background=inW?'#3ecf8e':n>0?'#f5b041':'#ef5b5b';
+  const t=$('gtxt');
+  t.textContent=(inW?(Math.abs(n)<0.35?'On angle':'In window'):n>0?'Turn faster (no gain)':'Turn slower (losing speed)')+`  ·  window ±${(LIVE.al/DEG).toFixed(2)}°`;
+  t.style.color=m.style.background;
+  const rr=Math.max(0,Math.min(2,LIVE.rr));$('rateF').style.width=(rr/2*100)+'%';
+  $('rateF').style.background=Math.abs(LIVE.rr-1)<0.2?'#3ecf8e':LIVE.rr<1?'#f5b041':'#ef5b5b';
+}
+/* ---------- helpers ---------- */
+const median=a=>{if(!a.length)return NaN;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2;};
+const quant=(a,q)=>{if(!a.length)return NaN;const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(q*s.length))];};
+const pct=x=>isFinite(x)?Math.round(x*100)+'%':'–';
+const sg=x=>isFinite(x)?(x>0?'+':'')+x.toFixed(1):'–';
+
+function hud(){
+  $('speed').firstChild.nodeValue=Math.round(hs());
+  $('hSync').textContent=cur&&cur.syncT?pct(cur.syncG/cur.syncT):'–';
+  $('hEff').textContent=cur&&cur.effN?pct(cur.effSum/cur.effN):'–';
+  const t=ST.trans[ST.trans.length-1];$('hGap').textContent=t?sg(t.gap)+' ms':'–';$('hGap').style.color=t?gapCol(t.gap):'';
+  const m=median(ST.trans.slice(-30).map(x=>x.gap));$('hMed').textContent=isFinite(m)?sg(m)+' ms':'–';$('hMed').style.color=isFinite(m)?gapCol(m):'';
+  const j=ST.jumps[ST.jumps.length-1];
+  $('hLand').textContent=j&&j.chained?(j.gt===0?'perfect':j.gt+' ground tick'+(j.gt>1?'s':'')):(lastLand||'–');
+  $('hChain').textContent=chain;
+  $('kW').className=keys.KeyW?'on':'';$('kA').className=keys.KeyA?'on':'';$('kS').className=keys.KeyS?'on':'';$('kD').className=keys.KeyD?'on':'';
+  $('kJ').className='sp'+(keys.Space?' on':'');
+}
+
+/* ---------- canvases ---------- */
+const tl=$('tl'),tg=tl.getContext('2d');
+function fit(c){const r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);c.width=Math.max(1,r.width*d);c.height=Math.max(1,r.height*d);const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);return[r.width,r.height,g];}
+function sizeCanvases(){if(!$('hud').hidden)fit(tl);}
+function drawTL(now){
+  const r=tl.getBoundingClientRect();const d=Math.min(devicePixelRatio||1,2);
+  if(tl.width!==Math.round(r.width*d))fit(tl);
+  const W=r.width,H=r.height,g=tg,L=40,span=2500,t0=now-span,x=t=>L+(t-t0)/span*(W-L);
+  g.clearRect(0,0,W,H);
+  g.font='12px Inter,system-ui';g.fillStyle='#8d969e';g.textBaseline='middle';
+  [['A',18],['D',44],['JMP',70],['GND',96],['GAIN',122]].forEach(([n,y])=>g.fillText(n,4,y));
+  const tw=Math.max(1,(W-L)*(1000/S.tick)/span);
+  for(const k of TL.ticks){if(k.t<t0)continue;g.fillStyle=k.e==null?(k.k?'#3a424b':'#262b30'):k.e>0.9?'#3ecf8e':k.e>0.5?'#b5d46a':k.e>0?'#f5b041':'#ef5b5b';g.fillRect(x(k.t)-tw,112,Math.max(1,tw-0.5),20);}
+  for(const p of TL.gaps){if(p.t1<t0)continue;g.fillStyle=p.gap>1?'rgba(239,91,91,.45)':p.gap<-1?'rgba(245,176,65,.35)':'rgba(62,207,142,.35)';const a=x(Math.max(p.t0,t0)),b=x(p.t1);g.fillRect(a,6,Math.max(2,b-a),50);}
+  const bars=(arr,y,col)=>{g.fillStyle=col;for(const s of arr){const e=s.e==null?now:s.e;if(e<t0)continue;const a=x(Math.max(s.s,t0));g.fillRect(a,y,Math.max(1,x(e)-a),20);}};
+  bars(TL.KeyA,8,'#5aa9ff');bars(TL.KeyD,34,'#c08cff');
+  g.fillStyle='#eef1f3';for(const t of TL.jump){if(t>=t0)g.fillRect(x(t)-1,62,2,16);}
+  const gr=TL.ground.map(s=>({s:s.s,e:s.e}));if(P.onGround&&!gr.length)gr.push({s:t0,e:null});
+  bars(gr,86,'#3ecf8e');
+  const cut=now-6000;
+  for(const k of['KeyA','KeyD','ground'])while(TL[k].length&&TL[k][0].e!=null&&TL[k][0].e<cut)TL[k].shift();
+  while(TL.gaps.length&&TL.gaps[0].t1<cut)TL.gaps.shift();
+  while(TL.jump.length&&TL.jump[0]<cut)TL.jump.shift();
+  while(TL.ticks.length&&TL.ticks[0].t<cut)TL.ticks.shift();
+}
+
+function histo(id,vals,lo,hi,bw,col,empty){
+  const c=$(id);const[W,H,g]=fit(c);g.clearRect(0,0,W,H);
+  const n=Math.round((hi-lo)/bw),cnt=new Array(n).fill(0);
+  for(const v of vals){const i=Math.floor((Math.max(lo,Math.min(hi-0.001,v))-lo)/bw);cnt[i]++;}
+  const mx=Math.max(1,...cnt),pb=22,cw=(W-20)/n;
+  g.font='12px Inter,system-ui';g.textAlign='center';
+  for(let i=0;i<n;i++){const mid=lo+i*bw+bw/2;g.fillStyle=col(mid);const h=(H-pb-6)*cnt[i]/mx;g.fillRect(10+i*cw+1,H-pb-h,Math.max(1,cw-2),h);}
+  g.fillStyle='#8d969e';const step=(hi-lo)>100?20:(hi-lo)<=10?1:10;
+  for(let v=lo;v<=hi;v+=step)g.fillText((v>0?'+':'')+v,10+(v-lo)/bw*cw,H-8);
+  g.strokeStyle='#eef1f3';g.beginPath();const zx=10+(0-lo)/bw*cw;g.moveTo(zx,4);g.lineTo(zx,H-pb);g.stroke();
+  if(!vals.length){g.fillStyle='#8d969e';g.fillText(empty,W/2,H/2);}
+}
+function drawHist(){
+  histo('hist',ST.trans.slice(-400).map(t=>t.gap),-40,40,2,m=>Math.abs(m)<=1?'#3ecf8e':m>0?'#ef5b5b':'#f5b041','No switches recorded yet');
+  histo('hist3',ST.angN.slice(-4000),-4,4,0.25,m=>Math.abs(m)<1?'#3ecf8e':m>0?'#f5b041':'#ef5b5b','No air strafing yet');
+  histo('hist2',ST.syncOff.slice(-400),-60,60,3,m=>Math.abs(m)<=7.5?'#3ecf8e':'#f5b041','No mouse turns in the air yet');
+}
+function drawSpd(){
+  const c=$('spd');const[W,H,g]=fit(c);g.clearRect(0,0,W,H);
+  const d=ST.spd;if(d.length<2){g.fillStyle='#8d969e';g.font='12px Inter,system-ui';g.textAlign='center';g.fillText('No movement yet',W/2,H/2);return;}
+  const tA=d[0][0],tB=d[d.length-1][0],mx=Math.max(300,...d.map(p=>p[1]))*1.05,L=40,pb=18;
+  g.strokeStyle='#2e343a';g.fillStyle='#8d969e';g.font='12px Inter,system-ui';g.textAlign='right';g.textBaseline='middle';
+  for(let v=0;v<=mx;v+=mx>1200?500:250){const y=H-pb-(H-pb-6)*v/mx;g.beginPath();g.moveTo(L,y);g.lineTo(W,y);g.stroke();g.fillText(v,L-6,y);}
+  g.strokeStyle='#e8251a';g.lineWidth=2;g.beginPath();
+  d.forEach((p,i)=>{const x=L+(W-L)*(p[0]-tA)/Math.max(1,tB-tA),y=H-pb-(H-pb-6)*p[1]/mx;i?g.lineTo(x,y):g.moveTo(x,y);});g.stroke();g.lineWidth=1;
+  g.textAlign='center';g.fillText(`last ${((tB-tA)/1000).toFixed(0)} s`,W/2,H-6);
+}
+
+/* ---------- analysis ---------- */
+function summary(){
+  const g=ST.trans.slice(-300).map(t=>t.gap);
+  const ch=ST.jumps.filter(j=>j.chained);
+  const gains=ch.map(j=>j.gain).filter(v=>v!=null);
+  return{
+    g,n:g.length,med:median(g),mean:g.length?g.reduce((a,b)=>a+b,0)/g.length:NaN,p10:quant(g,.1),p90:quant(g,.9),
+    deadSw:g.length?g.filter(x=>x>1).length/g.length:NaN,ovSw:g.length?g.filter(x=>x<-1).length/g.length:NaN,zeroSw:g.length?g.filter(x=>Math.abs(x)<=1).length/g.length:NaN,
+    deadT:ST.air?ST.dead/ST.air:NaN,bothT:ST.air?ST.both/ST.air:NaN,sync:ST.syncT?ST.syncG/ST.syncT:NaN,eff:ST.effN?ST.effSum/ST.effN:NaN,
+    hops:ch.length,perfect:ch.length?ch.filter(j=>j.gt===0).length/ch.length:NaN,avgGT:ch.length?ch.reduce((a,j)=>a+j.gt,0)/ch.length:NaN,
+    p99:quant(g,.99),max:g.length?Math.max(...g):NaN,syncMed:median(ST.syncOff.slice(-300)),syncN:Math.min(300,ST.syncOff.length),syncIn:ST.syncOff.length?ST.syncOff.slice(-300).filter(o=>Math.abs(o)<=7.5).length/Math.min(300,ST.syncOff.length):NaN,
+    winIn:ST.angN.length?ST.angN.filter(v=>Math.abs(v)<1).length/ST.angN.length:NaN,slow:ST.angN.length?ST.angN.filter(v=>v>=1).length/ST.angN.length:NaN,fast:ST.angN.length?ST.angN.filter(v=>v<=-1).length/ST.angN.length:NaN,angMed:median(ST.angN.slice(-4000)),rrMed:median(ST.rr.slice(-2000)),
+    early:ST.early.length,earlyMed:median(ST.early),gain:gains.length?gains.reduce((a,b)=>a+b,0)/gains.length:NaN
+  };
+}
+function advice(m){
+  const out=[];
+  if(m.n<10){out.push('Do at least 10 A↔D switches in the air to get a reading.');return out;}
+  if(m.zeroSw>0.6)out.push(`${pct(m.zeroSw)} of your switches land at exactly 0 ms. That's what Rappy Snappy or Snap Tap looks like, because the keyboard releases the old key the moment the new one goes down. If so, the switch gaps can't show your finger timing, so judge by the "no strafe key" figure.`);
+  if(m.med>3)out.push(`You're still releasing early. The median gap is ${sg(m.med)} ms and ${pct(m.deadSw)} of switches have dead air. Set A and D about 0.2 mm shallower in Wootility and test again.`);
+  else if(m.med>1)out.push(`Nearly there: the median gap is ${sg(m.med)} ms. Setting A and D another 0.1 mm shallower should turn most switches into slight overlap.`);
+  else if(m.med<-25&&!S.socd)out.push(`You have heavy overlap (median ${sg(m.med)} ms). Holding A and D together cancels in Source, so ${pct(m.bothT)} of your air ticks had both keys down, and those are dead too. Turn on Rappy Snappy, or set A and D 0.1–0.2 mm deeper.`);
+  else out.push(`Your switch timing looks healthy (median ${sg(m.med)} ms, ${pct(m.deadSw)} with any dead air).`);
+  if(m.deadT>0.04)out.push(`${pct(m.deadT)} of air ticks had no strafe key held, so those ticks gained no speed. Aim for under 2–3%.`);
+  if(m.sync<0.8)out.push(`Sync is ${pct(m.sync)}, so your key and mouse direction disagree a lot. This usually means the key switch lags behind the moment your mouse changes direction. Try switching keys a little earlier, or using fewer, longer strafes.`);
+  if(m.winIn<0.7&&isFinite(m.winIn)){
+    if(m.slow>m.fast*1.5)out.push(`Only ${pct(m.winIn)} of your strafe ticks were in the gain window, and ${pct(m.slow)} were on the too-slow side, where your crosshair lags your velocity and you gain nothing. Turn harder: your median turn speed is ${Math.round(m.rrMed*100)}% of optimal. A higher sensitivity for surf/bhop, or bigger mouse swipes per strafe, will help.`);
+    else if(m.fast>m.slow*1.5)out.push(`Only ${pct(m.winIn)} of your strafe ticks were in the gain window, and ${pct(m.fast)} were turning too fast, which costs you speed. Smooth out your swipes, especially at high speed where the window is under 1°. Your median turn speed is ${Math.round(m.rrMed*100)}% of optimal.`);
+    else out.push(`${pct(m.winIn)} of strafe ticks were in the gain window, with misses on both sides (${pct(m.slow)} too slow, ${pct(m.fast)} too fast), so your turn speed isn't steady within each strafe. Watch the gauge and try to hold the marker still in the middle for the whole swipe.`);
+  }
+  if(m.eff<0.6&&m.sync>=0.8)out.push(`Sync is fine, but efficiency is only ${pct(m.eff)}. You're turning too fast or too slow for your speed. At 150 aa, turn smoothly instead of flicking.`);
+  if(!S.auto&&m.hops>5&&m.perfect<0.8)out.push(`Only ${pct(m.perfect)} of hops were perfect (average ${m.avgGT.toFixed(2)} ground ticks).${m.early?` ${m.early} landings had a jump press that was too early (median ${m.earlyMed.toFixed(0)} ms before you landed).`:''}`);
+  return out;
+}
+function report(m){
+  const L=[];
+  L.push(`BHOP TRAINER REPORT ${new Date().toLocaleString()}`);
+  L.push(`Settings: tick ${S.tick} | aa ${S.aa} | accel ${S.acc} | fric ${S.fric} | max ${S.max} | autobhop ${S.auto?'on':'off'} | nulls ${S.socd?'on':'off'} | A/D actuation ${S.act}mm | sens ${S.sens} m_yaw ${S.yaw}`);
+  L.push(`A<->D switches: n=${m.n} | median ${sg(m.med)} ms | mean ${sg(m.mean)} | p10 ${sg(m.p10)} | p90 ${sg(m.p90)}`);
+  L.push(`  dead air (>1ms) ${pct(m.deadSw)} | overlap (<-1ms) ${pct(m.ovSw)} | ~0ms ${pct(m.zeroSw)}`);
+  L.push(`Air ticks: ${ST.air} | no strafe key ${pct(m.deadT)} | both keys ${pct(m.bothT)}`);
+  L.push(`Sync ${pct(m.sync)} | strafe efficiency ${pct(m.eff)} | key vs mouse turn: median ${sg(m.syncMed)} ms, mouse pause at turn median ${isFinite(median(ST.pauses))?median(ST.pauses).toFixed(1):'–'} ms, within ±7.5ms ${pct(m.syncIn)} (n=${m.syncN}) | worst gap p99 ${sg(m.p99)} max ${sg(m.max)}`);
+  L.push(`Chained hops: ${m.hops} | perfect ${pct(m.perfect)} | avg ground ticks ${isFinite(m.avgGT)?m.avgGT.toFixed(2):'–'} | early presses ${m.early}${m.early?` (median ${m.earlyMed.toFixed(0)} ms early)`:''}`);
+  L.push(`Angle: in gain window ${pct(m.winIn)} | too slow ${pct(m.slow)} | too fast ${pct(m.fast)} | median angle ${isFinite(m.angMed)?m.angMed.toFixed(2):'–'}x window | turn speed ${isFinite(m.rrMed)?Math.round(m.rrMed*100)+'%':'–'} of optimal`);
+  L.push(`Top speed ${Math.round(ST.top)} | avg gain/hop ${sg(m.gain)} u/s`);
+  L.push(`Last 60 switch gaps ms: ${m.g.slice(-60).map(v=>v.toFixed(1)).join(', ')}`);
+  L.push(`Last 15 hops (speed/gt/switches/sync/eff/dead): `+ST.jumps.slice(-15).map(j=>`${Math.round(j.speed)}/${j.gt}/${j.sw}/${j.syncT?Math.round(100*j.syncG/j.syncT):'-'}/${j.effN?Math.round(100*j.effSum/j.effN):'-'}/${j.dead}`).join(' '));
+  return L.join('\n');
+}
+function renderAnalysis(){
+  const m=summary();
+  $('bMed').textContent=isFinite(m.med)?sg(m.med)+' ms':'–';$('bMed').style.color=isFinite(m.med)?gapCol(m.med):'';
+  $('bDead').textContent=pct(m.deadT);$('bSync').textContent=pct(m.sync);$('bEff').textContent=pct(m.eff);$('bTop').textContent=ST.top?Math.round(ST.top):'–';$('bWin').textContent=pct(m.winIn);$('bRate').textContent=isFinite(m.rrMed)?Math.round(m.rrMed*100)+'%':'–';$('bOff').textContent=isFinite(m.syncMed)?sg(m.syncMed)+' ms':'–';$('bWorst').textContent=isFinite(m.p99)?sg(m.p99)+' ms':'–';$('bWorst').style.color=isFinite(m.p99)?gapCol(m.p99):'';
+  const adv=$('adv');adv.innerHTML='';for(const a of advice(m)){const li=document.createElement('li');li.textContent=a;adv.appendChild(li);}
+  const tb=$('hops').tBodies[0];tb.innerHTML='';
+  for(const j of ST.jumps.slice(-15).reverse()){
+    const tr=document.createElement('tr');
+    [j.n,Math.round(j.speed),j.gain==null?'–':sg(j.gain),j.chained?j.gt:'start',j.sw,j.syncT?pct(j.syncG/j.syncT):'–',j.effN?pct(j.effSum/j.effN):'–',j.angT?pct(j.inW/j.angT):'–',j.dead].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.appendChild(td);});
+    tb.appendChild(tr);
+  }
+  $('rep').value=report(m);
+  drawHist();drawSpd();
+}
+function loadCal(){try{return JSON.parse(localStorage.getItem('bhopCal')||'[]')}catch(e){return[]}}
+function saveCal(c){try{localStorage.setItem('bhopCal',JSON.stringify(c))}catch(e){}}
+function fitSlope(cal,key,def,minB,maxB){
+  const pts=cal.filter(c=>isFinite(c[key]));
+  if(pts.length<2||new Set(pts.map(c=>c.act)).size<2)return{b:def,cal:false};
+  const xs=pts.map(c=>c.act),ys=pts.map(c=>c[key]),mx=xs.reduce((p,q)=>p+q)/xs.length,my=ys.reduce((p,q)=>p+q)/ys.length;
+  let nu=0,de=0;xs.forEach((x,i)=>{nu+=(x-mx)*(ys[i]-my);de+=(x-mx)**2;});
+  const b=de>0?nu/de:NaN;
+  return isFinite(b)&&b>minB?{b:Math.min(maxB,b),cal:true}:{b:def,cal:false};
+}
+function makeConfig(){
+  const el=$('cfg'),act=S.act,say=h=>{el.innerHTML=h;};
+  const m0=summary();
+  if(m0.zeroSw>0.6&&m0.n>=20){say(`<p>${pct(m0.zeroSw)} of switches read exactly 0 ms, so Rappy Snappy or Snappy Tappy is probably on and hiding your timing. Turn it off in Wootility, press <b>Reset stats</b>, do another run, then press the button again.</p>`);return;}
+  let cal=loadCal().filter(c=>Array.isArray(c.gaps));
+  let e=cal.find(c=>Math.abs(c.act-act)<0.001);
+  if(!e){e={act,gaps:[],sync:[]};cal.push(e);}
+  const newG=ST.trans.slice(ST.usedT).map(t=>t.gap),newS=ST.syncOff.slice(ST.usedS);
+  ST.usedT=ST.trans.length;ST.usedS=ST.syncOff.length;
+  e.gaps=e.gaps.concat(newG).slice(-1500);e.sync=e.sync.concat(newS).slice(-1500);e.t=Date.now();
+  cal.sort((x,y)=>y.t-x.t);cal=cal.slice(0,6);
+  for(const c of cal){c.p99=c.gaps.length>=100?quant(c.gaps,.99):NaN;c.syncMed=c.sync.length>=30?median(c.sync):NaN;c.med=median(c.gaps);}
+  saveCal(cal);
+  const n=e.gaps.length,ns=e.sync.length;
+  if(n<100){say(`<p>${n} switches recorded at ${act.toFixed(2)} mm so far. I need at least 100 at the same actuation before the worst-case number means anything. With fewer, the "99th percentile" is just your single worst switch, which is why the results jumped around. Keep bhopping and press the button again. Switches from every press at this actuation add up, so you don't need to reset.</p>`);return;}
+  const nulls=S.socd,haveSync=ns>=30;
+  const p99=e.p99,mx=Math.max(...e.gaps),syncMed=e.syncMed,syncIn=haveSync?e.sync.filter(o=>Math.abs(o)<=7.5).length/ns:NaN;
+  const gS=fitSlope(cal,nulls?'p99':'med',13,3,40),pS=fitSlope(cal,'syncMed',6.5,1.5,25);
+  const clamp=v=>Math.round(Math.max(0.4,Math.min(3.8,v))*20)/20;
+  const L=[];let rec,why=[];
+  if(nulls){
+    const actDead=act+(-2-p99)/gS.b,actSync=haveSync?act-syncMed/pS.b:Infinity;
+    if(actSync<=actDead){rec=actSync;why.push(`Your key presses land a median of ${Math.abs(syncMed).toFixed(1)} ms ${syncMed>0?'after':'before'} the mouse turn window. ${clamp(rec).toFixed(2)} mm should line them up, and it's shallower than ${actDead.toFixed(2)} mm, the deepest setting that keeps zero dead air.`);}
+    else{rec=actDead;why.push(`Zero dead air sets the limit: across ${n} switches, the 99th-percentile gap is ${sg(p99)} ms, and ${actDead.toFixed(2)} mm keeps it at −2 ms or better.`);
+      if(haveSync&&syncMed<-7.5)why.push(`Your presses still land ${Math.abs(syncMed).toFixed(0)} ms before the mouse stops turning the old way, and the actuation can't fix that without bringing dead air back. That part is mouse timing: end each mouse swipe a bit sooner.`);}
+  }else{rec=act+(-3-e.med)/gS.b;why.push('Nulls are off, so I aimed for a median of −3 ms. Turn on Nulls to match your in-game config.');}
+  const raw=rec;rec=clamp(rec);
+  L.push(`<p style="font:600 26px/1.2 'Inter Tight',system-ui;margin:14px 0 6px">A and D: actuation ${rec.toFixed(2)} mm</p>`);
+  L.push('<ul style="margin:0;padding-left:20px"><li>Rapid Trigger: <b>off</b> on A and D. Continuous Rapid Trigger: <b>off</b>.</li><li>Rappy Snappy / Snappy Tappy: <b>off</b>. Your nulls config already does this in-game.</li><li>W, S, Space and everything else: leave as they are.</li></ul>');
+  L.push(`<p><b>All runs at ${act.toFixed(2)} mm combined (${n} switches, ${ns} mouse turns):</b> 99th-percentile gap ${sg(p99)} ms, worst ever ${sg(mx)} ms${haveSync?`, key vs mouse turn ${sg(syncMed)} ms median with ${pct(syncIn)} on the same tick`:''}.</p>`);
+  L.push(`<p><b>Predicted at ${rec.toFixed(2)} mm:</b> 99th-percentile gap about ${sg(p99+(rec-act)*gS.b)} ms${haveSync?`, key vs mouse turn about ${sg(syncMed+(rec-act)*pS.b)} ms`:''}.</p>`);
+  L.push('<p>'+why.join(' ')+'</p>');
+  if(raw<0.4)L.push(`<p style="color:var(--warn)">The maths wanted ${raw.toFixed(2)} mm, but below 0.4 mm keys start firing when you just rest your fingers on them, so I've set the minimum to 0.4 mm.</p>`);
+  L.push(`<p class="hint">Rates used: ${gS.b.toFixed(1)} ms of gap per mm (${gS.cal?'measured':'estimate'}), ${pS.b.toFixed(1)} ms of press timing per mm (${pS.cal?'measured':'estimate'}). Saved actuations: ${cal.map(c=>`${c.act.toFixed(2)} mm (${c.gaps.length})`).join(', ')}.</p>`);
+  if(Math.abs(rec-act)<0.05)L.push('<p style="color:var(--good)">This is the same as your current setting, so you\'re tuned. Keep it.</p>');
+  else L.push(`<p>Next: set A and D to <b>${rec.toFixed(2)} mm</b> in Wootility, type ${rec.toFixed(2)} in the actuation box, press <b>Reset stats</b>, do 100+ switches, and press the button again. Don't press it again until you've actually changed the setting, or the new run gets saved under the wrong actuation.</p>`);
+  say(L.join(''));
+  $('rep').value=report(summary())+`\nRecommended A/D actuation: ${rec.toFixed(2)}mm | gap rate ${gS.b.toFixed(1)} (${gS.cal?'cal':'est'}) | press rate ${pS.b.toFixed(1)} (${pS.cal?'cal':'est'}) | saved: `+cal.map(c=>`${c.act}mm n${c.gaps.length} p99 ${sg(c.p99)} sync ${sg(c.syncMed)}`).join('; ');
+}
+$('cfgBtn').addEventListener('click',makeConfig);
+let sending=false;
+async function putChunks(db,id,kind,arr,stride,rows,state){
+  for(let i=0;i<arr.length;i+=stride*rows){
+    const part=arr.slice(i,i+stride*rows);
+    try{
+      await db.doc(`runs/${id}/c/${String(state.n).padStart(5,'0')}`).set({kind,stride,data:part.join(',')});
+      state.n++;state.done+=part.length;$('sendSt').textContent=`Sending… ${Math.round(100*state.done/state.total)}%`;
+    }catch(err){
+      if(rows>250){await putChunks(db,id,kind,part,stride,Math.floor(rows/2),state);}
+      else throw err;
+    }
+  }
+}
+async function sendRun(){
+  if(sending)return;
+  const st=$('sendSt');
+  if(REC.ticks.length<9*200){st.textContent='Not much recorded yet. Bhop for at least a minute, then send.';return;}
+  sending=true;st.textContent='Connecting…';
+  let db=null;
+  try{db=await Promise.race([claude.use('db'),new Promise(r=>setTimeout(()=>r(null),15000))]);}catch(e){db=null;}
+  if(!db){st.textContent='Couldn\'t reach storage. Make sure you\'re signed in to Claude and try again. You can still use Copy report.';sending=false;return;}
+  const id=new Date().toISOString().replace(/[:.]/g,'-');
+  const m=summary();
+  const state={n:0,done:0,total:REC.ticks.length+REC.keys.length+REC.mouse.length};
+  try{
+    await db.doc('runs/'+id).set({status:'uploading',created:Date.now(),settings:JSON.stringify(S),mouseSource:RAWUP?'pointerrawupdate':'mousemove',report:report(m),cal:JSON.stringify(loadCal().map(c=>({act:c.act,n:c.gaps.length,p99:c.p99,syncMed:c.syncMed}))),
+      formats:'ticks: t_ms,yaw*1e5,flags(A1 D2 W4 S8 jump16 ground32 side+64 side-128 respawn256),vx*10,vz*10,vy*10,px*10,py*10,pz*10 (post-move, 3D coords x/z horizontal, forward at yaw0 = -z) | keys: t_ms,code(A0 D1 W2 S3 Space4 Wheel5),down | mouse: t_ms,dx',
+      map:JSON.stringify(S.map==='surf'?Object.assign({mode:'surf'},SURF):{mode:'corridor'}),counts:JSON.stringify({ticks:REC.ticks.length/9,keys:REC.keys.length/3,mouse:REC.mouse.length/2}),truncated:REC.full});
+    await putChunks(db,id,'ticks',REC.ticks,9,3000,state);
+    await putChunks(db,id,'keys',REC.keys,3,8000,state);
+    await putChunks(db,id,'mouse',REC.mouse,2,12000,state);
+    await db.doc('runs/'+id).update({status:'complete',chunks:state.n});
+    st.textContent=`Sent (${Math.round(REC.ticks.length/9/S.tick)} s of play). Now tell Claude in the chat that you've sent a run.`;
+  }catch(err){st.textContent='Sending failed partway: '+(err&&err.message||err)+'. Try again.';}
+  sending=false;
+}
+$('send').addEventListener('click',sendRun);
+$('calClr').addEventListener('click',()=>{saveCal([]);$('cfg').innerHTML='<p>Calibration cleared.</p>';});
+$('copy').addEventListener('click',async()=>{const t=$('rep').value;try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied';}catch(e){$('rep').select();$('copy').textContent='Press Ctrl+C';}setTimeout(()=>$('copy').textContent='Copy report',1500);});
+$('rst').addEventListener('click',()=>{resetStats();renderAnalysis();});
+
+addEventListener('resize',()=>{resize();if(!locked)renderAnalysis();});
+resize();applyMap();renderAnalysis();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
