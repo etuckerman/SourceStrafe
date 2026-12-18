@@ -224,10 +224,10 @@ def ocr_thread(calibrate=False):
             bmp = SoftwareBitmap.create_copy_from_buffer(w_.detach_buffer(), BitmapPixelFormat.BGRA8, rgba.width, rgba.height)
             text = loop.run_until_complete(engine.recognize_async(bmp)).text
             clean = text.replace(" ", "")
-            fixed = clean.replace("O", "0").replace("o", "0")
-            mv = (re.search(r"vel:?(\d{1,4})", clean, re.I)                 # cl_showpos "vel: 1234.56"
-                  or re.search(r"(\d{1,4})(?:\.\d+)?u/?s", fixed, re.I)   # "1234 u/s"
-                  or re.search(r"(?:speed|spd|vel)\D{0,3}(\d{1,4})", fixed, re.I))  # "Speed: 1234"
+            fixed = text.replace("O", "0").replace("o", "0")          # keep spaces so "00:41.2 2210" stays two numbers
+            mv = (re.search(r"vel\s*:?\s*(\d{1,4})", fixed, re.I)              # cl_showpos "vel: 1234.56"
+                  or re.search(r"(?<![\d.:])(\d{1,4})(?:\.\d+)?\s*u\s*/?\s*s", fixed, re.I)   # "1234 u/s"
+                  or re.search(r"(?:speed|spd)\D{0,3}(\d{1,4})", fixed, re.I))       # "Speed: 1234"
             m = mv or num.search(fixed)
             with S.lock:
                 S.ocr_text = text
