@@ -40,3 +40,7 @@ cl_showpos 1
 ```
 
 There's no KSF speedometer on a local server. `cl_showpos 1` shows your speed in the top-right as `vel: …`, and the overlay recognises that line. Point `speed_region` at it: `dx` and `dy` are offsets from the screen centre, so on 1920×1080 the top-right corner is around `dx: 840, dy: -500`. Run `--calibrate` and adjust until the console prints your speed. Note that `vel` may include vertical speed, which reads higher than your horizontal speed while you're falling or on a ramp. That makes the gauge's window slightly too narrow in those moments.
+
+### Speedometer at the bottom of the screen
+
+Many servers show speed in the hint text at the bottom centre (for example `Speed: 1234` or `1234 u/s`, often next to a timer). The overlay looks for the number next to `u/s`, `Speed` or `vel` first, so a timer in the same box won't be read as your speed. On 1920×1080 the bottom centre is around `"dx": 0, "dy": 440`. Keep the box tight around the speed line and run `--calibrate` to check.
