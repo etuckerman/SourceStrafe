@@ -25,7 +25,3 @@ Python replay of recorded runs. It reproduces the trainer's physics tick for tic
 - `surftest.py`: sanity check for ramp collision
 
 Run data isn't committed.
-
-## Overlay (`overlay/`)
-
-An external practice overlay for CS:S. It reads your speed from the screen and your own raw mouse and keyboard input, and shows turn speed vs optimal, sync and switch timing under your crosshair. It doesn't touch the game process. See `overlay/README.md`.

@@ -1,5 +1,3 @@
 runs/
 *.npy
 __pycache__/
-overlay/config.json
-overlay/speed_region*.png
