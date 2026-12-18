@@ -234,11 +234,15 @@ def ocr_thread(calibrate=False):
             time.sleep(max(0.0, 0.05 - (now() - t0)))
 
 # ---------------------------------------------------------------- maths
+def window_deg(v):
+    # Half-width of the gain window at speed v (150 aa, 66.67 tick): asin(30/v).
+    return math.degrees(math.asin(min(1.0, 30.0 / max(v, 30.0))))
+
 def optimal_turn_deg_s(v):
     # At 150 aa the gain window is centred on your velocity; holding it means turning at atan(30/v) per tick.
     return math.degrees(math.atan(30.0 / max(v, 1.0))) * CFG["tickrate"]
 
-def mouse_rate_deg_s(t, window=0.04):
+def mouse_rate_deg_s(t, window=0.015):
     k = CFG["sens"] * CFG["m_yaw"]
     s = 0
     for tm, dx in reversed(S.mouse):
@@ -276,22 +280,27 @@ def run_overlay():
             side = side_now(); rate = mouse_rate_deg_s(t)
             gaps = [g for tg, g in S.gaps if t - tg < 15]; offs = [o for to, o in S.offsets if t - to < 15]
             last_gap = S.gaps[-1] if S.gaps else None; last_off = S.offsets[-1] if S.offsets else None
-        # turn-speed meter
-        bx, by, bw, bh = 20, 18, ow - 40, 16
+        # angle gauge. At 150 aa every tick that gains speed leaves your velocity exactly on the window edge,
+        # so this tick's angle = 1 - (turn this tick / window). Same gauge as the browser trainer.
+        bx, by, bw, bh = 20, 18, ow - 40, 18
         cv.create_rectangle(bx, by, bx + bw, by + bh, outline="#2e343a", fill="#000000")
-        cv.create_rectangle(bx + bw * 0.4, by, bx + bw * 0.6, by + bh, outline="", fill="#163a2b")   # 80-120%
+        cv.create_rectangle(bx + bw / 3, by, bx + 2 * bw / 3, by + bh, outline="", fill="#163a2b")   # gain window
         cv.create_line(bx + bw / 2, by - 4, bx + bw / 2, by + bh + 4, fill=WHITE, width=2)
         label, col = "", DIM
-        if v and v >= CFG["min_speed"] and side != 0 and abs(rate) > 1:
-            synced = (rate > 0 and side < 0) or (rate < 0 and side > 0)
-            ratio = abs(rate) / optimal_turn_deg_s(v)
-            ema["r"] = ema["r"] * 0.7 + ratio * 0.3
-            r = ema["r"]
-            with S.lock: S.samples.append((t, r, synced))
-            x = bx + bw * max(0.0, min(1.0, r / 2))
-            col = RED if not synced else (GREEN if 0.8 <= r <= 1.2 else ORANGE if r < 0.8 else RED)
+        if v and v >= CFG["min_speed"] and side != 0:
+            turn_tick = rate / CFG["tickrate"] * (-side)          # degrees turned this tick towards the key side
+            ratio = turn_tick / window_deg(v)
+            ema["r"] = ema["r"] * 0.5 + ratio * 0.5
+            rr = ema["r"]; ang = 1.0 - rr                          # + lagging (too slow), - ahead (too fast)
+            eff = 0.0 if rr <= 0 else 1 - (1 - rr) ** 2
+            with S.lock: S.samples.append((t, rr, rr > 0))
+            x = bx + bw * max(0.0, min(1.0, 0.5 + ang / 6))
+            col = GREEN if abs(ang) < 1 else (ORANGE if ang > 0 else RED)
             cv.create_rectangle(x - 4, by - 2, x + 4, by + bh + 2, outline="", fill=col)
-            label = "DESYNC: mouse and key disagree" if not synced else ("Turn faster" if r < 0.8 else "Turn slower" if r > 1.2 else "On rate") + f"  {r*100:.0f}%"
+            if rr <= 0: label = "DESYNC / not turning: no gain"
+            elif abs(ang) < 0.35: label = f"On angle  {eff*100:.0f}%"
+            elif abs(ang) < 1: label = f"In window  {eff*100:.0f}%"
+            else: label = "Turn faster (no gain)" if ang > 0 else "Turn slower (losing speed)"
         cv.create_text(ow / 2, by + bh + 14, text=label or (f"{v} u/s" if v else "no speed read (check config / --calibrate)"), fill=col if label else DIM, font=("Segoe UI", 11, "bold"))
         # timing row
         y2 = by + bh + 44
@@ -305,9 +314,9 @@ def run_overlay():
         with S.lock:
             samp = [s for s in S.samples if t - s[0] < 15]
         if samp:
-            sync = 100 * sum(1 for s in samp if s[2]) / len(samp)
-            med = 100 * statistics.median(s[1] for s in samp if s[2]) if any(s[2] for s in samp) else 0
-            parts = [f"sync {sync:.0f}%", f"turn {med:.0f}%"]
+            inwin = 100 * sum(1 for s in samp if 0 < s[1] < 2) / len(samp)
+            med = 100 * statistics.median(s[1] for s in samp)
+            parts = [f"in window {inwin:.0f}%", f"turn {med:.0f}% of optimal"]
             if gaps: parts.append(f"dead air {100*sum(1 for g in gaps if g > 1)/len(gaps):.0f}%")
             if offs: parts.append(f"key/turn {statistics.median(offs):+.0f} ms")
             cv.create_text(ow / 2, y2 + 30, text="last 15 s:  " + "   ".join(parts), fill=DIM, font=("Segoe UI", 10))
