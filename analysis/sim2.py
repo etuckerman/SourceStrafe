@@ -8,6 +8,7 @@ def ground_at(m,x,z):
     p=m['plat']
     return p['y'] if (p['x0']-16<=x<=p['x1']+16 and p['z1']<=z<=p['z0']) else None
 def collide(m,s):
+    hit=False
     for r in m['ramps']:
         if s['z']>r['z0'] or s['z']<r['z1']: continue
         dx=s['x']-r['cx']
@@ -16,12 +17,13 @@ def collide(m,s):
         dist=nx*dx+ny*(s['y']-r['top'])-16*math.sin(r['th'])
         if dist<0:
             if dist<-48 and s['pz']>r['z0']:
-                s['z']=r['z0']+1
+                s['z']=r['z0']+1;hit=True
                 if s['vz']<0: s['vz']=0
                 continue
-            s['x']-=nx*dist;s['y']-=ny*dist
+            s['x']-=nx*dist;s['y']-=ny*dist;hit=True
             vn=s['vx']*nx+s['vy']*ny
             if vn<0: s['vx']-=nx*vn;s['vy']-=ny*vn
+    return hit
 def replay(T,keys,mouse,m,c=Cfg,start=0,stop=None,press_shift=0.0,release_shift=0.0,mouse_scale=1.0,yaw_offset_fn=None,record=False):
     dt=1/c.tick;N=len(T) if stop is None else stop
     ev=[]
@@ -94,14 +96,15 @@ def replay(T,keys,mouse,m,c=Cfg,start=0,stop=None,press_shift=0.0,release_shift=
         if hv>3500: s['vx']*=3500/hv;s['vz']*=3500/hv
         py=s['y'];s['pz']=s['z']
         s['x']+=s['vx']*dt;s['y']+=s['vy']*dt;s['z']+=s['vz']*dt
+        hit=False
         if m['mode']=='surf':
-            collide(m,s)
+            hit=collide(m,s)
             if s['z']>-16 and s['y']>m['plat']['y']-64:
                 s['z']=-16
                 if s['vz']>0: s['vz']=0
         gh=ground_at(m,s['x'],s['z'])
         if not onG and gh is not None and s['vy']<=0 and s['y']<=gh and py>=gh-8:
             s['y']=gh;s['vy']=0;onG=True
-        if record: out.append(dict(k=k,yaw=yaw,yd=yd,side=side,a=a,d=d,onG=onG,v0=v0,v1=v1,mg=mg,info=info,x=s['x'],y=s['y'],z=s['z'],v3=math.sqrt(s['vx']**2+s['vz']**2+s['vy']**2)))
+        if record: out.append(dict(k=k,yaw=yaw,yd=yd,side=side,a=a,d=d,onG=onG,v0=v0,v1=v1,mg=mg,info=info,x=s['x'],y=s['y'],z=s['z'],hit=hit,vy=s['vy'],vh=math.hypot(s['vx'],s['vz']),v3=math.sqrt(s['vx']**2+s['vz']**2+s['vy']**2)))
         if m['mode']=='surf' and s['y']<m['death']: break
     return s,out
