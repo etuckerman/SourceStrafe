@@ -27,3 +27,16 @@ Your direction of travel isn't on screen, but at 150 aa it doesn't need to be. E
 5. Run `python sourcestrafe_overlay.py`. **F8** shows or hides the overlay, **F10** quits.
 
 The overlay can't tell whether you're on a ramp or in the air, so read the turn meter during air time between ramps. Below `min_speed` (250 u/s) it stays quiet.
+
+## Practising offline (-insecure)
+
+Launching CS:S with `-insecure` turns VAC off for that session (you can't join VAC-secured servers until you restart without it), so it's the safest place to use the overlay. A local server doesn't match KSF until you set it up. In the console:
+
+```
+sv_cheats 1
+sv_airaccelerate 150
+sv_maxvelocity 3500
+cl_showpos 1
+```
+
+There's no KSF speedometer on a local server. `cl_showpos 1` shows your speed in the top-right as `vel: …`, and the overlay recognises that line. Point `speed_region` at it: `dx` and `dy` are offsets from the screen centre, so on 1920×1080 the top-right corner is around `dx: 840, dy: -500`. Run `--calibrate` and adjust until the console prints your speed. Note that `vel` may include vertical speed, which reads higher than your horizontal speed while you're falling or on a ramp. That makes the gauge's window slightly too narrow in those moments.

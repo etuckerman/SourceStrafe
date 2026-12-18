@@ -223,11 +223,13 @@ def ocr_thread(calibrate=False):
             w_ = DataWriter(); w_.write_bytes(data)
             bmp = SoftwareBitmap.create_copy_from_buffer(w_.detach_buffer(), BitmapPixelFormat.BGRA8, rgba.width, rgba.height)
             text = loop.run_until_complete(engine.recognize_async(bmp)).text
-            m = num.search(text.replace("O", "0").replace("o", "0").replace(" ", ""))
+            clean = text.replace(" ", "")
+            mv = re.search(r"vel:?(\d{1,4})", clean, re.I)            # cl_showpos line "vel: 1234.56"
+            m = mv or num.search(clean.replace("O", "0").replace("o", "0"))
             with S.lock:
                 S.ocr_text = text
                 if m:
-                    S.speed = int(m.group()); S.speed_t = now()
+                    S.speed = int(m.group(1) if mv else m.group()); S.speed_t = now()
             if calibrate and now() - last_dbg > 1.0:
                 img.save(os.path.join(HERE, "speed_region.png")); g.save(os.path.join(HERE, "speed_region_ocr.png"))
                 print(f"OCR read: {text!r} -> speed {S.speed}"); last_dbg = now()
