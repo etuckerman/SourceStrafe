@@ -238,9 +238,9 @@ for(const side of[-1,1]){const w=new THREE.Mesh(new THREE.PlaneGeometry(LEN,320)
 const bandM=new THREE.MeshBasicMaterial({color:0xe8251a,transparent:true,opacity:.7});
 for(let z=-1000;z>-LEN;z-=1000){const b=new THREE.Mesh(new THREE.PlaneGeometry(HALF*2,10),bandM);b.rotation.x=-Math.PI/2;b.position.set(0,0.5,z);corG.add(b);}
 /* ---------- surf map ---------- */
-const SURF=(()=>{const th=55*DEG,H=640,hw=H/Math.tan(th),L=3200,gap=640,drop=448,ramps=[];
-  for(let i=0;i<12;i++){const z0=-900-i*(L+gap);ramps.push({cx:(i%2?1:-1)*288,top:-i*drop,base:-i*drop-H,z0,z1:z0-L,th,hw});}
-  return{plat:{x0:-288,x1:288,z0:0,z1:-640,y:224},ramps,death:-11*drop-H-1500};})();
+const SURF=(()=>{const th=55*DEG,H=1152,hw=H/Math.tan(th),L=3200,drop=896,ramps=[];let z0=-900;
+  for(let i=0;i<12;i++){ramps.push({cx:0,top:-i*drop,base:-i*drop-H,z0,z1:z0-L,th,hw});z0-=L+Math.min(2048,1280+i*256);}
+  return{plat:{x0:-288,x1:288,z0:0,z1:-640,y:320},ramps,death:-11*drop-H-1500};})();
 {
   const gridT=tex(256,(g,s)=>{g.fillStyle='#ffffff';g.fillRect(0,0,s,s);g.strokeStyle='#b9c2cc';g.lineWidth=6;g.strokeRect(0,0,s,s);g.strokeStyle='#d7dde3';g.lineWidth=2;g.beginPath();g.moveTo(s/2,0);g.lineTo(s/2,s);g.moveTo(0,s/2);g.lineTo(s,s/2);g.stroke();},1,1);
   SURF.ramps.forEach((r,i)=>{
@@ -258,11 +258,12 @@ const SURF=(()=>{const th=55*DEG,H=640,hw=H/Math.tan(th),L=3200,gap=640,drop=448
   const p=SURF.plat,pb=new THREE.Mesh(new THREE.BoxGeometry(p.x1-p.x0,64,p.z0-p.z1),new THREE.MeshLambertMaterial({color:0xd5dbe0}));
   pb.position.set((p.x0+p.x1)/2,p.y-32,(p.z0+p.z1)/2);surfG.add(pb);
   const dT=tex(256,(g,s)=>{g.fillStyle='#2a1414';g.fillRect(0,0,s,s);g.strokeStyle='#5a2020';g.lineWidth=4;g.strokeRect(0,0,s,s);},200,400);
-  const dp=new THREE.Mesh(new THREE.PlaneGeometry(51200,102400),new THREE.MeshBasicMaterial({map:dT}));dp.rotation.x=-Math.PI/2;dp.position.set(0,SURF.death,-45000);surfG.add(dp);
+  const zEnd=SURF.ramps[SURF.ramps.length-1].z1,dLen=-zEnd+40000;dT.repeat.set(51200/256,dLen/256);
+  const dp=new THREE.Mesh(new THREE.PlaneGeometry(51200,dLen),new THREE.MeshBasicMaterial({map:dT}));dp.rotation.x=-Math.PI/2;dp.position.set(0,SURF.death,zEnd/2);surfG.add(dp);
 }
 function applyMap(){
   const surf=S.map==='surf';corG.visible=!surf;surfG.visible=surf;
-  scene.fog.near=surf?4000:1800;scene.fog.far=surf?40000:10000;
+  scene.fog.near=surf?6000:1800;scene.fog.far=surf?60000:10000;
   resetPos();
 }
 

@@ -9,3 +9,7 @@ Versions before this repository existed. Only the last of these was kept as a fi
 5. Strafe-angle gauge, turn-speed meter, per-tick gain row on the timeline, angle histogram and stats.
 6. Database storage and "Send run to Claude" raw input recording.
 7. Surf map: start platform, 12 descending surf ramps alternating left and right, ramp collision, death floor. Recordings include position and map layout.
+
+## In this repository
+
+- Surf map: ramps in a straight line (all centred), still descending. Bigger, growing gaps between them (1280 to 2048 units) so every transfer needs a flick and an air strafe. Ramps are taller (1152) and drop further (896) so the bigger gaps can still be made from about 1500 u/s.
