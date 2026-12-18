@@ -13,3 +13,4 @@ Versions before this repository existed. Only the last of these was kept as a fi
 ## In this repository
 
 - Surf map: ramps in a straight line (all centred), still descending. Bigger, growing gaps between them (1280 to 2048 units) so every transfer needs a flick and an air strafe. Ramps are taller (1152) and drop further (896) so the bigger gaps can still be made from about 1500 u/s.
+- Surf map: much bigger gaps (3584 growing to 5120 units) with taller ramps (1536), longer ramps (4096) and a 2048-unit drop between ramps. Leaving a ramp at about 2500 u/s or more makes the gaps.

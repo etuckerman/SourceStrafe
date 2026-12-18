@@ -238,8 +238,8 @@ for(const side of[-1,1]){const w=new THREE.Mesh(new THREE.PlaneGeometry(LEN,320)
 const bandM=new THREE.MeshBasicMaterial({color:0xe8251a,transparent:true,opacity:.7});
 for(let z=-1000;z>-LEN;z-=1000){const b=new THREE.Mesh(new THREE.PlaneGeometry(HALF*2,10),bandM);b.rotation.x=-Math.PI/2;b.position.set(0,0.5,z);corG.add(b);}
 /* ---------- surf map ---------- */
-const SURF=(()=>{const th=55*DEG,H=1152,hw=H/Math.tan(th),L=3200,drop=896,ramps=[];let z0=-900;
-  for(let i=0;i<12;i++){ramps.push({cx:0,top:-i*drop,base:-i*drop-H,z0,z1:z0-L,th,hw});z0-=L+Math.min(2048,1280+i*256);}
+const SURF=(()=>{const th=55*DEG,H=1536,hw=H/Math.tan(th),L=4096,drop=2048,ramps=[];let z0=-900;
+  for(let i=0;i<12;i++){ramps.push({cx:0,top:-i*drop,base:-i*drop-H,z0,z1:z0-L,th,hw});z0-=L+Math.min(5120,3584+i*512);}
   return{plat:{x0:-288,x1:288,z0:0,z1:-640,y:320},ramps,death:-11*drop-H-1500};})();
 {
   const gridT=tex(256,(g,s)=>{g.fillStyle='#ffffff';g.fillRect(0,0,s,s);g.strokeStyle='#b9c2cc';g.lineWidth=6;g.strokeRect(0,0,s,s);g.strokeStyle='#d7dde3';g.lineWidth=2;g.beginPath();g.moveTo(s/2,0);g.lineTo(s/2,s);g.moveTo(0,s/2);g.lineTo(s,s/2);g.stroke();},1,1);
