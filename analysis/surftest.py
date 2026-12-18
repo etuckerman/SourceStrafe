@@ -2,11 +2,11 @@
 import math,numpy as np
 from sim2 import Cfg,collide,ground_at
 DEG=math.pi/180
-th=55*DEG;H=1536;hw=H/math.tan(th);tops=[0,-1024,-1408,-1792,-2176];lens=[4096]+[3584]*4;gaps=[1792,2048,2304,2560]
+th=55*DEG;tops=[0,-256,-448,-640,-832];Hs=[768,1280,1280,1280,1280];lens=[3584]*5;gaps=[1152,1344,1472,1600]
 ramps=[];z0=-900
 for i,top in enumerate(tops):
-    ramps.append(dict(cx=0,top=top,base=top-H,z0=z0,z1=z0-lens[i],th=th,hw=hw));z0-=lens[i]+(gaps[i] if i<len(gaps) else 0)
-m=dict(mode='surf',plat=dict(x0=-288,x1=288,z0=0,z1=-640,y=320),ramps=ramps,death=tops[-1]-H-1500)
+    ramps.append(dict(cx=0,top=top,base=top-Hs[i],z0=z0,z1=z0-lens[i],th=th,hw=Hs[i]/math.tan(th)));z0-=lens[i]+(gaps[i] if i<len(gaps) else 0)
+m=dict(mode='surf',plat=dict(x0=-288,x1=288,z0=0,z1=-640,y=128),ramps=ramps,death=tops[-1]-Hs[-1]-1500)
 # drop a point onto ramp 0 face from above with forward speed and check it stays on the surface and slides
 s=dict(x=200,y=200,z=-1200,vx=0,vy=0,vz=-1000,pz=-1200);dt=1/66.6667
 hist=[]
